@@ -10,6 +10,7 @@ export const toB64 = (buffer: InputBuffer, url?: boolean): string => {
 	let binary = '';
 
 	const bufferView = toDataView(buffer);
+
 	for (let i = 0; i < bufferView.byteLength; i++) {
 		binary += String.fromCharCode(bufferView.getUint8(i));
 	}
@@ -34,6 +35,7 @@ export const fromB64 = (base64: string, url?: boolean): ArrayBuffer => {
 		base64 = base64.replaceAll('-', '+').replaceAll('_', '/');
 	}
 	const padding = '='.repeat((4 - (base64.length % 4)) % 4);
+
 	base64 += padding;
 
 	if (typeof atob !== 'undefined') {
@@ -47,6 +49,7 @@ export const fromB64 = (base64: string, url?: boolean): ArrayBuffer => {
 	}
 
 	const bytes = new Uint8Array(binary.length);
+
 	for (let i = 0; i < binary.length; i++) {
 		bytes[i] = binary.charCodeAt(i);
 	}

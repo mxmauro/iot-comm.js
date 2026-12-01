@@ -54,6 +54,7 @@ const getKnownOtaImageSize = (image: OtaImageSource): number | null => {
 // Resolves and validates the total size of an OTA image source.
 export const resolveOtaImageSize = (image: OtaImageSource, imageSize?: number): number => {
 	const knownSize = getKnownOtaImageSize(image);
+
 	if (typeof imageSize === 'undefined') {
 		if (knownSize === null) {
 			throw new Error('imageSize is required when image is provided as an iterable source');
@@ -80,6 +81,7 @@ export const validateOtaChunkSize = (chunkSize: number, maxChunkSize: number): n
 async function* chunkBlob(data: Blob, chunkSize: number): AsyncGenerator<Uint8Array> {
 	for (let offset = 0; offset < data.size; offset += chunkSize) {
 		const chunk = await data.slice(offset, Math.min(offset + chunkSize, data.size)).arrayBuffer();
+
 		yield new Uint8Array(chunk);
 	}
 }

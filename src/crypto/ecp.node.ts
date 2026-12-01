@@ -51,12 +51,14 @@ class BaseNodeEcpCrypto {
 				throw new Error('Public key size must be 65 bytes');
 			}
 			const pubKeyView = toDataView(pubKey);
+
 			if (pubKeyView.getUint8(0) !== 0x04) {
 				throw new Error('Public key must be in uncompressed format (0x04 + x + y)');
 			}
 
 			// Create DER-encoded SubjectPublicKeyInfo structure
 			const der = this.createPublicKeyDER(pubKeyView);
+
 			this.pubKey = createPublicKey({
 				key: der,
 				format: 'der',
@@ -75,6 +77,7 @@ class BaseNodeEcpCrypto {
 
 			// Create SEC1 DER-encoded private key
 			const der = this.createPrivateKeyDER(privKeyView);
+
 			this.privKey = createPrivateKey({
 				key: der,
 				format: 'der',
@@ -113,6 +116,7 @@ class BaseNodeEcpCrypto {
 			// SEC1 format: SEQUENCE { version, privateKey, ... }
 			// The private key is an OCTET STRING after the version
 			const privateKeyIndex = privateKeyDer.indexOf(0x04, 5); // Find OCTET STRING tag
+
 			if (privateKeyIndex === -1 || privateKeyDer[privateKeyIndex + 1] !== 32) {
 				throw new Error('Invalid private key format');
 			}
@@ -155,6 +159,7 @@ class NodeECDSACrypto extends BaseNodeEcpCrypto {
 			data = toArrayBuffer(data);
 		}
 		const signature = await cryptoSignAsync('sha-256', toDataView(data), { key: this.privKey, dsaEncoding: 'ieee-p1363' });
+
 		return toArrayBuffer([signature]);
 	}
 

@@ -30,6 +30,7 @@ export const toDataView = (data: InputBuffer | InputBuffer[], varName?: string):
 		}
 		if (isNodeBuffer(data) || isUint8Array(data)) {
 			const buf = data as Uint8Array;
+
 			return new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
 		}
 		if (isArrayBuffer(data)) {
@@ -66,6 +67,7 @@ export const toArrayBuffer = (src: InputBuffer | InputBuffer[]): ArrayBuffer => 
 	}
 
 	let size = 0;
+
 	src.forEach((buf) => {
 		size += buf.byteLength;
 	});
@@ -97,6 +99,7 @@ export const getInputBufferSize = (data: InputBuffer, varName?: string): number 
 // Splits a binary input into sequential chunks of the requested size.
 export async function* chunkInputBuffer(data: InputBuffer, chunkSize: number): AsyncGenerator<Uint8Array> {
 	const view = new Uint8Array(toArrayBuffer(data));
+
 	for (let offset = 0; offset < view.byteLength; offset += chunkSize) {
 		yield view.slice(offset, Math.min(offset + chunkSize, view.byteLength));
 	}

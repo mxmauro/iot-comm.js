@@ -32,6 +32,7 @@ class NodeAesCrypto implements IAesCrypto {
 		}
 
 		const encryptedParts: Buffer<ArrayBuffer>[] = [];
+
 		encryptedParts.push(cipher.update(toDataView(plaintext)));
 		encryptedParts.push(cipher.final());
 		encryptedParts.push(cipher.getAuthTag());
@@ -65,6 +66,7 @@ class NodeAesCrypto implements IAesCrypto {
 		decipher.setAuthTag(authTag);
 
 		const decryptedParts: Buffer<ArrayBuffer>[] = [];
+
 		decryptedParts.push(decipher.update(encryptedPart));
 		decryptedParts.push(decipher.final());
 

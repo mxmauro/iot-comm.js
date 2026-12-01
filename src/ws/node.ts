@@ -50,6 +50,7 @@ export class NodeWebSocket implements IWebSocket {
 		}
 
 		const ws = new WebSocket(opts.url, wsOpts);
+
 		ws.binaryType = 'arraybuffer';
 		ws.on('error', this.onWsError);
 
@@ -115,8 +116,10 @@ export class NodeWebSocket implements IWebSocket {
 
 				if (typeof err.message === 'string') {
 					const idx = err.message.indexOf('Unexpected server response:');
+
 					if (idx >= 0) {
 						const status = +err.message.substring(idx + 27).trim();
+
 						if (status >= 400 && status <= 599) {
 							reject(new ConnectCloseError(0, `Status code: ${status}`));
 							return;
@@ -128,6 +131,7 @@ export class NodeWebSocket implements IWebSocket {
 
 			if (opts.timeoutMs && opts.timeoutMs > 0) {
 				const timeout = opts.timeoutMs;
+
 				timeoutId = setTimeout(() => {
 					if (!settled) {
 						settled = true;
@@ -202,6 +206,7 @@ export class NodeWebSocket implements IWebSocket {
 			// Buffer[] or other typed data - try to coerce to ArrayBuffer
 			try {
 				const buf = Buffer.concat(data as Buffer[]);
+
 				this.emitter.emit('message', bufferToArrayBuffer(buf));
 			} catch {
 				// fallback: stringify
@@ -233,6 +238,7 @@ export class NodeWebSocket implements IWebSocket {
 
 const bufferToArrayBuffer = (buf: Buffer): ArrayBuffer => {
 	const ab = new ArrayBuffer(buf.length);
+
 	new Uint8Array(ab).set(buf);
 	return ab;
 };

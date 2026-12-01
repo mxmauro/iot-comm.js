@@ -43,6 +43,7 @@ class BaseBrowserEcpCrypto {
 			throw new Error('Public key size must be 65 bytes');
 		}
 		const pubKeyView = toDataView(pubKey);
+
 		if (pubKeyView.getUint8(0) !== 0x04) {
 			throw new Error('Public key must be in uncompressed format (0x04 + x + y)');
 		}
@@ -93,6 +94,7 @@ class BaseBrowserEcpCrypto {
 		}
 
 		const jwk = await crypto.subtle.exportKey('jwk', this.privKey);
+
 		if (!jwk.d) {
 			throw new Error('Unable to export private key.');
 		}

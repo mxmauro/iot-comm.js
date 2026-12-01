@@ -1,25 +1,13 @@
 import EventEmitter from 'eventemitter3';
 import { createAesCrypto } from '@/crypto/aes';
 import { createECDHCrypto, createECDSACrypto } from '@/crypto/ecp';
-import { hash256 } from '@/crypto/hash';
 import { createHkdfCrypto } from '@/crypto/hkdf';
 import { randomize } from '@/crypto/random';
+import { sha256 } from '@/crypto/sha';
 import { createWebSocket } from '@/ws';
-import type { InputConfig, LightingConfig, LightingTarget } from './config';
-import {
-	decodeInputConfig,
-	decodeLightingConfig,
-	encodeFadeToColor,
-	encodeInputConfig,
-	encodeLightingConfig,
-	encodeRawDmxChannels,
-	encodeRawWs281xRgbData,
-	encodeSetAndFadeToColor,
-	encodeSetColor
-} from './config';
 import { GCM_LEN } from './crypto/aes.interface';
 import { ClientClosedError, CommandError, ConnectionAbortedError } from './errors';
-import { encodeHostname, encodeUserName } from './serialization';
+import { encodeUserName } from './serialization';
 import { fromB64, toB64 } from './utils/base64';
 import { type InputBuffer, toDataView } from './utils/buffer';
 import { toHex } from './utils/hex';
@@ -37,35 +25,12 @@ import {
 import type { CloseEvent, IWebSocket } from './ws/interface';
 import { CLOSE_INTERNAL_ERROR, CLOSE_INVALID_PAYLOAD, CLOSE_NORMAL, CLOSED, OPEN } from './ws/interface';
 
-export { hash256 } from '@/crypto/hash';
 export { randomize } from '@/crypto/random';
+export { sha256 } from '@/crypto/sha';
 export { ClientClosedError, CommandError, ConnectionAbortedError } from './errors';
 export { fromB64, toB64 } from './utils/base64';
 // Re-exports the OTA-related public data types used by the client API.
 export type { OtaImageSource, OtaProgress, OtaUploadOptions } from './utils/ota';
-
-// -----------------------------------------------------------------------------
-
-const CMD_SET_COLOR = 1;
-const CMD_FADE_TO_COLOR = 2;
-const CMD_SET_AND_FADE_TO_COLOR = 3;
-const CMD_SET_RAW_DMX_CHANNEL_DATA = 4;
-const CMD_SET_RAW_WS281X_RGB_DATA = 5;
-const CMD_GET_INPUT_CONFIG = 0x7001;
-const CMD_SET_INPUT_CONFIG = 0x7002;
-const CMD_GET_LIGHTING_CONFIG = 0x7003;
-const CMD_SET_LIGHTING_CONFIG = 0x7004;
-const CMD_REBOOT = 0x7005;
-export const LIGHTING_TARGET_ALL = 'all' as const;
-export type {
-	DmxFixture,
-	DmxLightingConfig,
-	InputConfig,
-	LightingConfig,
-	LightingTarget,
-	Rgb5050LightingConfig,
-	Ws281xLightingConfig
-} from './config';
 
 // -----------------------------------------------------------------------------
 
@@ -101,8 +66,12 @@ const CMD_OTA_CANCEL = 0x7FF7;
 //     no payload
 //
 // biome-ignore format: preserve uppercase hex
-const CMD_SET_MDNS_HOSTNAME = 0x7000;
-//       hostname: NUL-terminated string
+const CMD_UDP_OPEN = 0x7FF8;
+//     not yet supported by this client
+//
+// biome-ignore format: preserve uppercase hex
+const CMD_REBOOT = 0x7FF9;
+//     no payload
 
 const VERSION = 1;
 const WS_COMMON_HEADER_LEN = 12; // bytes
@@ -200,6 +169,11 @@ export type ConnectOptions = {
 	verifyServerFingerprint?: VerifyServerFingerprintFn;
 };
 
+export type DeviceVersion = {
+	project: string;
+	version: string;
+};
+
 // Represents an inbound command message emitted by the client.
 export type ClientMessage = {
 	cmd: number;
@@ -211,8 +185,6 @@ export type ECDSAKeyPair = {
 	publicKey: ArrayBuffer;
 	privateKey: ArrayBuffer;
 };
-
-// -----------------------------------------------------------------------------
 
 // Provides the high-level API for authenticating and communicating with a
 // Iot-Comm managed device.
@@ -236,15 +208,80 @@ export class Client {
 	private waitingReplyMap: Map<bigint, WaitingReplyElement> = new Map();
 	private waitingCloseQueue: WaitingCloseElement[] = [];
 
+	// Reads the unauthenticated version endpoint when the device exposes it.
+	public static async getDeviceVersion(hostname: string): Promise<DeviceVersion | undefined> {
+		if (!isValidHostnameAndPort(hostname)) {
+			return undefined;
+		}
+
+		try {
+			const response = await fetch(`http://${hostname}/version`, {
+				headers: {
+					Accept: 'application/json'
+				}
+			});
+
+			if (!response.ok) {
+				return undefined;
+			}
+
+			const data: unknown = await response.json();
+
+			if (typeof data !== 'object' || data === null) {
+				return undefined;
+			}
+
+			const version = data as Record<string, unknown>;
+
+			if (typeof version.project !== 'string' || typeof version.version !== 'string') {
+				return undefined;
+			}
+			return version as DeviceVersion;
+		} catch {
+			// A browser may block this unauthenticated endpoint when its CORS headers are absent.
+			return undefined;
+		}
+	}
+
 	// Generates a fresh ECDSA key pair suitable for device authentication.
 	public static async generateECDSAKeyPair(): Promise<ECDSAKeyPair> {
 		const ecdsa = createECDSACrypto();
+
 		await ecdsa.generateKeys();
 
 		const publicKey = await ecdsa.saveRawPublicKey();
 		const privateKey = await ecdsa.saveRawPrivateKey();
 
 		return { publicKey, privateKey };
+	}
+
+	// Throws CommandError when a reply uses the standard command-error envelope.
+	public static throwIfCommandError(buf: ArrayBuffer): void {
+		const bufView = new DataView(buf);
+		const utf8Decoder = new TextDecoder('utf-8');
+
+		if (bufView.byteLength < 4) {
+			throw new Error('Unexpected response buffer length');
+		}
+
+		const code = bufView.getUint32(0, false);
+
+		if (code === 0) {
+			return;
+		}
+
+		let length = 0;
+
+		while (4 + length < bufView.byteLength && bufView.getUint8(4 + length) !== 0) {
+			length++;
+		}
+		let message = utf8Decoder.decode(new Uint8Array(bufView.buffer, bufView.byteOffset + 4, length));
+
+		if (!message) {
+			message = 'N/A';
+		}
+
+		throw new CommandError(code, message);
 	}
 
 	// Establishes an authenticated encrypted session with the target device.
@@ -361,16 +398,19 @@ export class Client {
 		}
 
 		const deviceIdentity = createECDSACrypto();
+
 		await deviceIdentity.loadRawPublicKey(devicePublicKey);
 
 		const serverAuthTranscript = [WS_SERVER_AUTH_CONTEXT, ecdhClientPublicKey, ecdhServerPublicKey, clientNonce, serverNonce, cookie];
+
 		if (!(await deviceIdentity.verify(serverAuthTranscript, deviceSignature))) {
 			throw new Error('Invalid response from server');
 		}
 
 		if (opts.verifyServerFingerprint) {
-			const fingerprint = toHex(await hash256([devicePublicKey]));
+			const fingerprint = toHex(await sha256([devicePublicKey]));
 			const accepted = await opts.verifyServerFingerprint(fingerprint);
+
 			if (typeof accepted !== 'boolean') {
 				throw new Error('Server fingerprint verifier must return a boolean');
 			}
@@ -384,8 +424,9 @@ export class Client {
 
 		// Compute shared secret and derive the auth envelope key.
 		const sharedSecret = await ecdh.computeSharedSecret();
-		const sessionSalt = await hash256([WS_LOGIN_CONTEXT, serverNonce, clientNonce, cookie]);
+		const sessionSalt = await sha256([WS_LOGIN_CONTEXT, serverNonce, clientNonce, cookie]);
 		const authKey = await this.hkdf.deriveKey(toDataView(sharedSecret), sessionSalt, AUTH_ENVELOPE_INFO, AES_KEY_LEN);
+
 		await authAes.setKey(authKey);
 
 		// Sign SHA256("ws-login-v1/user-auth" || c_pk || s_pk || c_nonce || s_nonce || cookie || auth_nonce || user_name)
@@ -474,7 +515,7 @@ export class Client {
 		const sessionMasterKey = await this.hkdf.deriveKey(toDataView(sharedSecret), sessionSalt, SESSION_MASTER_INFO, AES_KEY_LEN);
 
 		// Build WebSocket salt = SHA256("ws-login-v1" || s_nonce || c_nonce || cookie || ws_nonce)
-		const wsSalt = await hash256([WS_LOGIN_CONTEXT, serverNonce, clientNonce, cookie, wsNonce]);
+		const wsSalt = await sha256([WS_LOGIN_CONTEXT, serverNonce, clientNonce, cookie, wsNonce]);
 
 		const derivedKey = await this.hkdf.deriveKey(
 			toDataView(sessionMasterKey),
@@ -491,6 +532,7 @@ export class Client {
 		// Create websocket and connect
 		const ws = createWebSocket();
 		const browserRuntime = isBrowserRuntime();
+
 		await ws.connect({
 			url: browserRuntime ? `${baseUrl}ws?wsTicket=${encodeURIComponent(wsTicket)}` : `${baseUrl}ws`,
 			headers: browserRuntime
@@ -583,6 +625,7 @@ export class Client {
 		validateUserName(name);
 		validateUserCreationFlags(flags, Client.USER_CREATE_FLAG_MUST_CHANGE_CREDENTIALS_ON_NEXT_LOGIN);
 		const ecdsa = createECDSACrypto();
+
 		publicKey = await validatePublicKey(publicKey, (key) => ecdsa.loadRawPublicKey(key));
 
 		// Execute command
@@ -621,6 +664,7 @@ export class Client {
 	public async resetUserCredentialsCommand(name: string, publicKey: InputBuffer): Promise<void> {
 		validateUserName(name);
 		const ecdsa = createECDSACrypto();
+
 		publicKey = await validatePublicKey(publicKey, (key) => ecdsa.loadRawPublicKey(key));
 
 		// Execute command
@@ -672,6 +716,7 @@ export class Client {
 		validateOtaImageSize(imageSize);
 
 		const payload = Buffer.alloc(OTA_IMAGE_SIZE_LEN);
+
 		payload.writeUInt32BE(imageSize, 0);
 
 		// Execute command
@@ -760,74 +805,15 @@ export class Client {
 		}
 	}
 
-	// Updates the device mDNS hostname.
-	public async setHostnameCommand(hostname: string): Promise<void> {
-		// Execute command
-		const reply = await this.sendCommandAndWaitReply(CMD_SET_MDNS_HOSTNAME, encodeHostname(hostname));
-
-		// Wait for server reply
-		this.raiseReplyErrorIfAny(reply);
+	// Reserves the UDP-open command until UDP channels are supported by this client.
+	public async openUdpChannel(): Promise<void> {
+		throw new Error(`CMD_UDP_OPEN (0x${CMD_UDP_OPEN.toString(16).toUpperCase()}) is unsupported`);
 	}
 
-	// Gets the AudioLight reset-button and IR-receiver configuration section.
-	public async getInputConfigCommand(): Promise<InputConfig> {
-		const reply = await this.sendCommandAndWaitReply(CMD_GET_INPUT_CONFIG, new ArrayBuffer(0));
-		return decodeInputConfig(reply);
-	}
-
-	// Saves the complete AudioLight reset-button and IR-receiver configuration section.
-	public async setInputConfigCommand(config: InputConfig): Promise<void> {
-		const reply = await this.sendCommandAndWaitReply(CMD_SET_INPUT_CONFIG, encodeInputConfig(config));
-		this.raiseReplyErrorIfAny(reply);
-	}
-
-	// Gets the ordered AudioLight lighting-output configuration section.
-	public async getLightingConfigCommand(): Promise<LightingConfig> {
-		const reply = await this.sendCommandAndWaitReply(CMD_GET_LIGHTING_CONFIG, new ArrayBuffer(0));
-		return decodeLightingConfig(reply);
-	}
-
-	// Saves the complete ordered AudioLight lighting-output configuration section.
-	public async setLightingConfigCommand(config: LightingConfig): Promise<void> {
-		const reply = await this.sendCommandAndWaitReply(CMD_SET_LIGHTING_CONFIG, encodeLightingConfig(config));
-		this.raiseReplyErrorIfAny(reply);
-	}
-
-	// Sets an RGB16 color on one AudioLight slot or all active slots.
-	public async setColorCommand(target: LightingTarget, red: number, green: number, blue: number): Promise<void> {
-		await this.sendCommand(CMD_SET_COLOR, encodeSetColor(target, red, green, blue));
-	}
-
-	// Fades one AudioLight slot or all active slots to an RGB16 color.
-	public async fadeToColorCommand(target: LightingTarget, red: number, green: number, blue: number, milliseconds: number): Promise<void> {
-		await this.sendCommand(CMD_FADE_TO_COLOR, encodeFadeToColor(target, red, green, blue, milliseconds));
-	}
-
-	// Sets an initial RGB16 color, then fades one AudioLight slot or all active slots to an ending color.
-	// biome-ignore format: preserve custom parameter layout
-	public async setAndFadeToColorCommand(
-		target: LightingTarget, startRed: number, startGreen: number, startBlue: number, endRed: number, endGreen: number,
-		endBlue: number, milliseconds: number
-	): Promise<void> {
-		await this.sendCommand(
-			CMD_SET_AND_FADE_TO_COLOR,
-			encodeSetAndFadeToColor(target, startRed, startGreen, startBlue, endRed, endGreen, endBlue, milliseconds)
-		);
-	}
-
-	// Writes a one-based range of raw DMX channels to the selected AudioLight slot or all active slots.
-	public async setRawDmxChannelDataCommand(target: LightingTarget, startChannel: number, data: InputBuffer): Promise<void> {
-		await this.sendCommand(CMD_SET_RAW_DMX_CHANNEL_DATA, encodeRawDmxChannels(target, startChannel, data));
-	}
-
-	// Writes a one-based range of RGB pixels to the selected WS281x slot or all active slots.
-	public async setRawWs281xRgbDataCommand(target: LightingTarget, firstLed: number, data: InputBuffer): Promise<void> {
-		await this.sendCommand(CMD_SET_RAW_WS281X_RGB_DATA, encodeRawWs281xRgbData(target, firstLed, data));
-	}
-
-	// Reboots an AudioLight device after successful configuration updates.
+	// Reboots the connected device.
 	public async rebootCommand(): Promise<void> {
 		const reply = await this.sendCommandAndWaitReply(CMD_REBOOT, new ArrayBuffer(0));
+
 		this.raiseReplyErrorIfAny(reply);
 	}
 
@@ -887,6 +873,7 @@ export class Client {
 
 		// Get TX counter
 		const txCounter = this.nextTxCounter;
+
 		if (txCounter > LAST_USABLE_PACKET_COUNTER) {
 			throw new Error('WebSocket session exhausted; reconnect before sending another command');
 		}
@@ -895,6 +882,7 @@ export class Client {
 		// Header { v(1) | cmd(2) | flags(1) | counter(8) }
 		const header = new Uint8Array(WS_COMMON_HEADER_LEN);
 		const headerView = new DataView(header.buffer);
+
 		headerView.setUint8(0, VERSION); // v
 		headerView.setUint16(1, cmd, false); // cmd
 		headerView.setUint8(3, 0); // flags
@@ -903,6 +891,7 @@ export class Client {
 		// Build IV
 		const iv = new Uint8Array(new Uint8Array(this.clientBaseIV));
 		const counterView = new DataView(new ArrayBuffer(8));
+
 		counterView.setBigUint64(0, txCounter, false);
 		for (let i = 0; i < 8; i++) {
 			iv[SESSION_IV_LEN - 8 + i] ^= counterView.getUint8(i);
@@ -958,12 +947,14 @@ export class Client {
 
 		const isReply = (flags & 0x01) !== 0;
 		const headerLen = isReply ? WS_REPLY_HEADER_LEN : WS_COMMON_HEADER_LEN;
+
 		if (data.byteLength < headerLen + TAG_LEN) {
 			this.close(CLOSE_INVALID_PAYLOAD, 'Protocol error: truncated reply header');
 			return;
 		}
 		const headerView = new DataView(data, 0, headerLen);
 		const replyCounter = isReply ? headerView.getBigUint64(WS_COMMON_HEADER_LEN, false) : 0n;
+
 		if (rxCounter > LAST_USABLE_PACKET_COUNTER) {
 			this.close(CLOSE_INVALID_PAYLOAD, 'Protocol error: reserved RX counter');
 			return;
@@ -978,6 +969,7 @@ export class Client {
 		// Build IV
 		const iv = new Uint8Array(new Uint8Array(this.serverBaseIV));
 		const counterView = new DataView(new ArrayBuffer(8));
+
 		counterView.setBigUint64(0, rxCounter, false);
 		for (let i = 0; i < 8; i++) {
 			iv[SESSION_IV_LEN - 8 + i] ^= counterView.getUint8(i);
@@ -986,6 +978,7 @@ export class Client {
 		// Try to decrypt
 		const ciphertextView = new DataView(data, headerLen, data.byteLength - headerLen);
 		const thisCloseCounter = this.closeCounter;
+
 		this.serverAes
 			.decrypt(ciphertextView, iv, headerView)
 			.then((plaintext) => {
@@ -1013,6 +1006,7 @@ export class Client {
 	private onCommand(cmd: number, data: ArrayBuffer, replyCounter: bigint): void {
 		if (replyCounter !== 0n) {
 			const p = this.waitingReplyMap.get(replyCounter);
+
 			if (p) {
 				this.waitingReplyMap.delete(replyCounter);
 				p.resolve(data);
@@ -1034,6 +1028,7 @@ export class Client {
 	private resolveAllWaitingClose(event: CloseEvent): void {
 		for (;;) {
 			const p = this.waitingCloseQueue.pop();
+
 			if (!p) {
 				break;
 			}
@@ -1043,39 +1038,18 @@ export class Client {
 
 	private cancelAllWaitingReply(event: CloseEvent): void {
 		const m = this.waitingReplyMap;
+
 		this.waitingReplyMap = new Map();
 
 		const err = new ClientClosedError(event);
+
 		m.forEach((p) => {
 			p.reject(err);
 		});
 	}
 
 	private raiseReplyErrorIfAny(buf: ArrayBuffer) {
-		const bufView = new DataView(buf);
-		const utf8Decoder = new TextDecoder('utf-8');
-
-		if (bufView.byteLength < 4) {
-			throw new Error('Unexpected response buffer length');
-		}
-		// Extract code
-		const code = bufView.getUint32(0, false);
-		if (code === 0) {
-			return;
-		}
-
-		// Extract message
-		let length = 0;
-		while (4 + length < bufView.byteLength && bufView.getUint8(4 + length) !== 0) {
-			length++;
-		}
-		let message = utf8Decoder.decode(new Uint8Array(bufView.buffer, bufView.byteOffset + 4, length));
-		if (!message) {
-			message = 'N/A';
-		}
-
-		// Done
-		throw new CommandError(code, message);
+		Client.throwIfCommandError(buf);
 	}
 }
 
@@ -1095,6 +1069,7 @@ const fetchWithHandshakeTimeout = async <T>(
 	const controller = new AbortController();
 	const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 	const onAbort = () => controller.abort(signal?.reason);
+
 	signal?.addEventListener('abort', onAbort, { once: true });
 
 	try {

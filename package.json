@@ -1,6 +1,6 @@
 {
 	"name": "@mxmauro/iot-comm.js",
-	"version": "0.3.1",
+	"version": "0.4.0",
 	"description": "Javascript library to communicate with ESP IoT devices using the IoT-Comm library",
 	"license": "MIT",
 	"author": "Mauro H. Leggieri",
@@ -56,22 +56,22 @@
 	"dependencies": {
 		"eventemitter3": "^5.0.4",
 		"events": "^3.3.0",
-		"ws": "^8.21.3"
+		"ws": "^8.23.0"
 	},
 	"devDependencies": {
-		"@biomejs/biome": "2.5.14",
+		"@biomejs/biome": "2.6.8",
 		"@rsbuild/plugin-node-polyfill": "^1.4.6",
-		"@rsbuild/plugin-type-check": "^1.6.0",
-		"@rsdoctor/rspack-plugin": "^1.6.4",
-		"@rslib/core": "^1.0.2",
-		"@types/node": "^26.6.2",
-		"@types/ws": "^8.18.1",
-		"@web/dev-server": "^1.0.0",
+		"@rsbuild/plugin-type-check": "^1.6.1",
+		"@rsdoctor/rspack-plugin": "^1.6.5",
+		"@rslib/core": "^1.0.7",
+		"@types/node": "^26.6.6",
+		"@types/ws": "^8.18.2",
+		"@web/dev-server": "^1.0.1",
 		"cross-env": "^10.1.0",
-		"rimraf": "^6.1.3",
+		"rimraf": "^6.1.4",
 		"typescript": "^7.0.2"
 	},
 	"optionalDependencies": {
-		"bufferutil": "^4.1.0"
+		"bufferutil": "^4.2.0"
 	}
 }

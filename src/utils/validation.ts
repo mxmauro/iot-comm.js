@@ -36,6 +36,7 @@ export const isValidHostnameAndPort = (str: string): boolean => {
 		// check port range if present
 		if (url.port) {
 			const port = +url.port;
+
 			if (port < 1 || port > 65535) {
 				return false;
 			}
@@ -50,6 +51,7 @@ export const isValidHostnameAndPort = (str: string): boolean => {
 export const validatePublicKey = async (publicKey: InputBuffer | string, load: (key: DataView) => Promise<void>): Promise<DataView> => {
 	try {
 		const key = typeof publicKey === 'string' ? toDataView(fromB64(publicKey), 'Public key') : toDataView(publicKey, 'Public key');
+
 		if (key.byteLength !== 65) {
 			throw new Error();
 		}
@@ -68,6 +70,7 @@ export const validatePrivateKey = async (
 ): Promise<void> => {
 	try {
 		const key = typeof privateKey === 'string' ? toDataView(fromB64(privateKey), label) : toDataView(privateKey, label);
+
 		await load(key);
 	} catch (_err) {
 		throw new Error(`Invalid ${label.toLowerCase()}`);

@@ -31,6 +31,7 @@ export class BrowserWebSocket implements IWebSocket {
 		const url = opts.url.replace(/^http/, 'ws');
 
 		const ws = new WebSocket(url, opts.protocols);
+
 		ws.binaryType = 'arraybuffer';
 
 		await new Promise<void>((resolve, reject) => {
@@ -95,6 +96,7 @@ export class BrowserWebSocket implements IWebSocket {
 
 			if (opts.timeoutMs && opts.timeoutMs > 0) {
 				const timeout = opts.timeoutMs;
+
 				timeoutId = setTimeout(() => {
 					if (!settled) {
 						settled = true;
@@ -127,6 +129,7 @@ export class BrowserWebSocket implements IWebSocket {
 		}
 
 		const payload = new Uint8Array(data.byteLength);
+
 		payload.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
 		this.ws.send(payload);
 	}

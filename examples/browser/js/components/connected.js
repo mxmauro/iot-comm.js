@@ -5,7 +5,6 @@ import { ChangeUserCredentialsPanel } from './change_user_creds.js';
 import { CreateUserPanel } from './create_user.js';
 import { DeleteUserPanel } from './delete_user.js';
 import { ResetUserCredentialsPanel } from './reset_user_creds.js';
-import { SetHostnamePanel } from './set_hostname.js';
 
 // -----------------------------------------------------------------------------
 
@@ -18,7 +17,7 @@ export const ConnectedPage = () => {
 		e.preventDefault();
 		e.stopPropagation();
 
-		if (panelIndex >= 0 && panelIndex <= 4) {
+		if (panelIndex >= 0 && panelIndex <= 3) {
 			setActivePanel(panelIndex);
 		}
 	};
@@ -39,11 +38,30 @@ export const ConnectedPage = () => {
 	return html`
 		<div>
 			<div role="group">
-				<button aria-current=${activePanel === 0 ? 'true' : null} onClick=${(e) => handleActivatePanelBtn(e, 0)}>Create user</button>
-				<button aria-current=${activePanel === 1 ? 'true' : null} onClick=${(e) => handleActivatePanelBtn(e, 1)}>Delete user</button>
-				<button aria-current=${activePanel === 2 ? 'true' : null} onClick=${(e) => handleActivatePanelBtn(e, 2)}>Change credentials</button>
-				<button aria-current=${activePanel === 3 ? 'true' : null} onClick=${(e) => handleActivatePanelBtn(e, 3)}>Reset credentials</button>
-				<button aria-current=${activePanel === 4 ? 'true' : null} onClick=${(e) => handleActivatePanelBtn(e, 4)}>Set hostname</button>
+				<button
+					aria-current=${activePanel === 0 ? 'true' : null}
+					onClick=${(e) => handleActivatePanelBtn(e, 0)}
+				>
+					Create user
+				</button>
+				<button
+					aria-current=${activePanel === 1 ? 'true' : null}
+					onClick=${(e) => handleActivatePanelBtn(e, 1)}
+				>
+					Delete user
+				</button>
+				<button
+					aria-current=${activePanel === 2 ? 'true' : null}
+					onClick=${(e) => handleActivatePanelBtn(e, 2)}
+				>
+					Change credentials
+				</button>
+				<button
+					aria-current=${activePanel === 3 ? 'true' : null}
+					onClick=${(e) => handleActivatePanelBtn(e, 3)}
+				>
+					Reset credentials
+				</button>
 				<button class="contrast" onClick=${handleDisconnectBtn}>Disconnect</button>
 			</div>
 			${
@@ -68,12 +86,6 @@ export const ConnectedPage = () => {
 				activePanel === 3 &&
 				html`
 				<${ResetUserCredentialsPanel} />
-			`
-			}
-			${
-				activePanel === 4 &&
-				html`
-				<${SetHostnamePanel} />
 			`
 			}
 		</div>

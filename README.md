@@ -16,7 +16,7 @@ control.
 - **WebSocket Transport**: Real-time bidirectional communication.
 - **User Management**: Create, delete, and manage user accounts on the device.
 - **Credential Management**: Change and reset user credentials securely.
-- **Device Configuration**: Set mDNS hostname for device discovery.
+- **Device Lifecycle**: Reboot a connected device.
 - **Cross-Platform**: Works in both Node.js and browser environments.
 - **Event-Driven**: Listen for messages and connection events.
 - **TypeScript Support**: Full TypeScript definitions included.
@@ -87,6 +87,20 @@ the connection, returning `false` aborts it with `ConnectionAbortedError`, and t
 After a successful connection, `client.maxPacketSize` reports the maximum packet size advertised by the device and
 `client.isAdmin` indicates whether the authenticated user has administrator privileges.
 
+### Probe an unauthenticated device version
+
+```ts
+import { Client } from '@mxmauro/iot-comm.js';
+
+const version = await Client.getDeviceVersion('192.168.1.25:80');
+if (version) {
+	console.log(`${version.project} ${version.version}`);
+}
+```
+
+`Client.getDeviceVersion()` reads `http://<hostname>/version` without authenticating. It returns `undefined` when the endpoint is absent,
+returns an error, provides malformed JSON, or is blocked by browser CORS policy.
+
 ### Cancel connection setup
 
 Pass an `AbortSignal` to cancel an in-progress `connect()` call. The signal affects only setup; aborting it after a
@@ -140,31 +154,13 @@ await client.otaWriteCommand(chunk);
 await client.otaCancelCommand();
 ```
 
-### Configure AudioLight multi-output devices
+### Extend a device-specific protocol
 
-AudioLightNode V2 stores input and lighting separately. Read or update each complete section over the same authenticated session,
-then reboot only after all requested updates succeed:
+`sendCommand()` and `sendCommandAndWaitReply()` are available for a device-specific adapter that owns its command identifiers and
+payload codecs. For commands that return the standard four-byte error envelope, call `Client.throwIfCommandError(reply)` before
+accepting a successful reply. This library intentionally does not define device-specific command payloads.
 
-```ts
-const input = await client.getInputConfigCommand();
-const lighting = await client.getLightingConfigCommand();
-
-await client.setInputConfigCommand({ ...input, resetGpio: undefined });
-await client.setLightingConfigCommand([
-	{ type: 'rgb5050', redGpio: 4, greenGpio: 5, blueGpio: 6, activeLow: false },
-	{ type: 'ws281x', dataGpio: 7, ledCount: 60 }
-]);
-await client.rebootCommand();
-```
-
-Omit optional input or WS281x mirror GPIOs to leave them disconnected. The protocol's `0xff` representation is translated to and from
-`undefined` internally. Lighting outputs are ordered slots; the first output is slot `0`. The client rejects truncated replies and invalid
-configuration sections before sending them. Configuration changes are saved but do not take effect until `rebootCommand()` succeeds.
-
-Color, fade, set-and-fade, raw-DMX, and raw-WS281x methods accept a slot target (`0` or `1`), `LIGHTING_TARGET_ALL`, or `undefined`.
-The latter two target every active slot. A slot target must refer to an active slot; a raw command on an incompatible lighting type is a
-valid no-op on the device. WS281x raw data is provided as consecutive red, green, blue bytes;
-`setRawWs281xRgbDataCommand(target, firstLed, data)` addresses LEDs from one.
+`openUdpChannel()` reserves the UDP-open API but currently rejects as unsupported.
 
 ## License
 

@@ -23,6 +23,7 @@ export class ClientClosedError extends Error {
 
 	constructor(event: CloseEvent) {
 		let reason = event.reason;
+
 		if (!reason) {
 			reason = 'unknown';
 		}
